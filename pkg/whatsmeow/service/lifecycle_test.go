@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	waBinary "go.mau.fi/whatsmeow/binary"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	waLog "go.mau.fi/whatsmeow/util/log"
 	_ "modernc.org/sqlite"
@@ -401,3 +402,27 @@ func TestQrEsgotadoNaoRecomeca(t *testing.T) {
 }
 
 var _ producer_interfaces.Producer = (*hooks)(nil)
+
+// O WhatsApp avisa quando limita o número para iniciar conversas novas (as
+// mensagens são aceitas e nunca entregues) e até quando. A plataforma precisa saber.
+func TestLimiteDeConversasNovasAvisaAPlataforma(t *testing.T) {
+	h := newHarness(t)
+	h.up()
+	h.wa.Notify("mex", waBinary.Node{Tag: "update", Attrs: waBinary.Attrs{"op_name": "NotificationUserReachoutTimelockUpdate"},
+		Content: []byte(`{"data":{"xwa2_notify_account_reachout_timelock":{"enforcement_type":"RESTRICT_ALL_COMPANIONS","is_active":true,"time_enforcement_ends":"1797984000"}}}`)})
+	h.until("avisar o limite", 5*time.Second, func() bool { return h.out.count("ReachoutTimelock") == 1 })
+	if !h.online(testID)() {
+		t.Fatal("o limite não derruba a conexão")
+	}
+	h.out.mu.Lock()
+	defer h.out.mu.Unlock()
+	for _, m := range h.out.list {
+		if m["event"] != "ReachoutTimelock" {
+			continue
+		}
+		data := m["data"].(map[string]any)
+		if data["active"] != true || data["type"] != "RESTRICT_ALL_COMPANIONS" || data["endsAt"] != float64(1797984000) {
+			t.Fatalf("aviso incompleto: %v", data)
+		}
+	}
+}

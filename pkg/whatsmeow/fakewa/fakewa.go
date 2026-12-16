@@ -171,6 +171,15 @@ func (s *Server) StreamErrorAfter(code, conflict string, wait time.Duration) {
 	}
 }
 
+// Notify manda um aviso do servidor (por exemplo "mex") a todos os aparelhos.
+func (s *Server) Notify(kind string, content ...waBinary.Node) {
+	for _, ss := range s.sessions() {
+		ss.send(waBinary.Node{Tag: "notification", Attrs: waBinary.Attrs{
+			"type": kind, "from": types.ServerJID, "id": "aviso-1", "t": time.Now().Unix(),
+		}, Content: content})
+	}
+}
+
 func (ss *session) streamError(code, conflict string, wait time.Duration) {
 	attrs := waBinary.Attrs{}
 	if code != "" {

@@ -57,6 +57,10 @@ Branch de trabalho: `komand-fix-list`. A `main` deste repositório espelha o ups
 
    Como ficou: quem religa é a própria whatsmeow (`EnableAutoReconnect`), com o mesmo cliente e espera crescente, até conseguir; um liga/desliga por vez em cada instância; mapas com trava (`pkg/syncmap`, do fork us-aitech/toreva-go `f9ba22fe`); `/instance/reconnect` e `/instance/connect` religam o que estiver caído e o primeiro responde erro se não houver aparelho pareado; o início sobe todos os pareados; o webhook `Disconnected` só sai se a queda passar de 5 s; `LoggedOut` sai uma vez, com o código do WhatsApp. `/instance/logout` vale também com a instância caída (antes respondia erro): tenta voltar por 5 s para tirar o aparelho da lista do celular e, se não der, apaga só aqui. `StreamReplaced` e `ClientOutdated` não religam sozinhos (outra conexão assumiu, ou a versão precisa ser buscada de novo): avisam a plataforma, que pede `/instance/reconnect`.
 10. **Reconexão na whatsmeow local** (`whatsmeow-lib/`). Do upstream: fila de avisos por conexão (`4fa3462310`, `28bfe537ea`, `b85641fbe1`), nova tentativa quando o servidor não responde ao aperto de mão (`2fc844fe16`) e queda por falta de resposta (`3d913f0ec9`). Nossos, marcados com `Komand:` no código: a espera continua crescendo se o servidor aceita e derruba logo em seguida (sem isso, 97 logins em 10 s no teste); o "não religue" já recebido é respeitado mesmo com espera zero; a fila só fecha depois do último aviso decifrado; e nova tentativa se a reconexão logo após o pareamento (515) falhar.
+11. **Limite do WhatsApp para iniciar conversas** (komand9). O WhatsApp limita números ligados por QR Code ou código quando acha que iniciam conversas demais: aceita a mensagem e não entrega a quem nunca escreveu (tulir/whatsmeow#1197). Nenhuma biblioteca contorna.
+   - `pkg/whatsmeow/service/whatsmeow.go`: o aviso (`NotifyAccountReachoutTimelock`), antes ignorado, vira o webhook `ReachoutTimelock` (assinatura `CONNECTION`) com `active`, `type` e `endsAt` (segundos).
+   - `whatsmeow-lib/send.go` (upstream `4f8f64e0dd`): conversa individual sempre vai pelo LID, com o telefone em `peer_recipient_pn`. Nosso, marcado com `Komand:`: falha ao buscar o telefone não vira falha do envio.
+   - `whatsmeow-lib/message.go` (upstream `ad9cc5cbdf`): os tokens de conversa que vêm no histórico são guardados pelo LID.
 
 ## Implantação
 
@@ -102,3 +106,4 @@ git merge upstream/main     # resolver conflitos mantendo os itens 1 a 4 acima
 | 29/10/2026 | (este PR) | Um container/pool compartilhado do whatsmeow (fim do vazamento de conexões); instância nunca pareada não reinicia sozinha; `VERSION` 0.7.2-komand6 (build e testes só no Easypanel) |
 | 06/11/2026 | em preparação | Backport do ACK de `<status>` da whatsmeow; `VERSION` 0.7.2-komand7. Build e teste real pendentes. |
 | 16/12/2026 | (este PR) | Reconexão refeita (itens 9 e 10); `VERSION` 0.7.2-komand8. Testes automáticos e imagem construída; teste com número real pendente. |
+| 16/12/2026 | (este PR) | Aviso de limite de conversas novas e envio pelo LID (item 11); `VERSION` 0.7.2-komand9. Testes automáticos; teste com número real pendente. |

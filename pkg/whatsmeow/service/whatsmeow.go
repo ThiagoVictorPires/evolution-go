@@ -1060,6 +1060,17 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 		dataMap["expire"] = evt.Expire
 
 		postMap["data"] = dataMap
+	case *events.NotifyAccountReachoutTimelock:
+		// O WhatsApp limitou (ou liberou) este número para iniciar conversas novas:
+		// aceita as mensagens e não entrega a quem nunca escreveu. A conexão segue de pé.
+		mycli.loggerWrapper.GetLogger(mycli.userID).LogWarn("[%s] New conversation limit: active=%t type=%s until=%s", mycli.userID, evt.IsActive, evt.EnforcementType, evt.TimeEnforcementEnds.Time)
+		doWebhook = true
+		postMap["event"] = "ReachoutTimelock"
+		limit := map[string]interface{}{"active": evt.IsActive, "type": evt.EnforcementType}
+		if !evt.TimeEnforcementEnds.IsZero() {
+			limit["endsAt"] = evt.TimeEnforcementEnds.Unix()
+		}
+		postMap["data"] = limit
 	case *events.Message:
 		doWebhook = true
 		postMap["event"] = "Message"
@@ -2145,7 +2156,7 @@ func (w *whatsmeowService) CallWebhook(instance *instance_model.Instance, queueN
 			w.loggerWrapper.GetLogger(instance.Id).LogInfo("[%s] Event received of type %s", instance.Id, eventType)
 			w.sendToQueueOrWebhook(instance, queueName, jsonData)
 		}
-	case "Connected", "PairSuccess", "TemporaryBan", "LoggedOut", "ConnectFailure", "Disconnected":
+	case "Connected", "PairSuccess", "TemporaryBan", "ReachoutTimelock", "LoggedOut", "ConnectFailure", "Disconnected":
 		if contains(subscriptions, "CONNECTION") {
 			w.loggerWrapper.GetLogger(instance.Id).LogInfo("[%s] Event received of type %s", instance.Id, eventType)
 			w.sendToQueueOrWebhook(instance, queueName, jsonData)
@@ -2432,7 +2443,7 @@ func (w *whatsmeowService) SendToGlobalQueues(eventType string, payload []byte, 
 				globalEventType = "CHAT_PRESENCE"
 			case "CallOffer", "CallAccept", "CallTerminate", "CallOfferNotice", "CallRelayLatency":
 				globalEventType = "CALL"
-			case "Connected", "PairSuccess", "TemporaryBan", "LoggedOut", "ConnectFailure", "Disconnected":
+			case "Connected", "PairSuccess", "TemporaryBan", "ReachoutTimelock", "LoggedOut", "ConnectFailure", "Disconnected":
 				globalEventType = "CONNECTION"
 			case "LabelEdit", "LabelAssociationChat", "LabelAssociationMessage":
 				globalEventType = "LABEL"
@@ -2494,7 +2505,7 @@ func (w *whatsmeowService) SendToGlobalQueues(eventType string, payload []byte, 
 			globalEventType = "CHAT_PRESENCE"
 		case "CallOffer", "CallAccept", "CallTerminate", "CallOfferNotice", "CallRelayLatency":
 			globalEventType = "CALL"
-		case "Connected", "PairSuccess", "TemporaryBan", "LoggedOut", "ConnectFailure", "Disconnected":
+		case "Connected", "PairSuccess", "TemporaryBan", "ReachoutTimelock", "LoggedOut", "ConnectFailure", "Disconnected":
 			globalEventType = "CONNECTION"
 		case "LabelEdit", "LabelAssociationChat", "LabelAssociationMessage":
 			globalEventType = "LABEL"
