@@ -6,8 +6,8 @@ Branch de trabalho: `komand-fix-list`. A `main` deste repositório espelha o ups
 | | |
 |---|---|
 | Base | evolution-go 0.7.2 (`9337afc`) |
-| whatsmeow | cópia local em `whatsmeow-lib/`, base `b572e5bcb92b` (30/06/2026), com 3 ajustes |
-| Versão do fork | arquivo `VERSION` (hoje `0.7.2-komand3`) |
+| whatsmeow | cópia local em `whatsmeow-lib/`, base `b572e5bcb92b` (30/06/2026), com os ajustes dos itens 1, 8 e 10 |
+| Versão do fork | arquivo `VERSION` (hoje `0.7.2-komand8`) |
 | Implantação | Easypanel, serviço Compose do repositório `evolution-go-easypanel` (privado): constrói esta branch |
 
 > Este arquivo é o registro do que funciona e do que mudou. **Atualize a tabela de status e o registro de mudanças a cada alteração.**
@@ -21,7 +21,8 @@ Branch de trabalho: `komand-fix-list`. A `main` deste repositório espelha o ups
 | **Botões de resposta** (`POST /send/button`, até 3) | **Funcionando** (implantado e testado em 28/10: aparecem, o toque volta citando a pergunta) | Em 28/10 o WhatsApp recusava o `ButtonsMessage` com `server returned error 405` (upstream #170). Agora sai como `InteractiveMessage` native_flow `quick_reply` com o `<biz>` completo; o toque deve voltar como `InteractiveResponseMessage` (`paramsJSON` com o `id`) |
 | **Citação com texto** (`quoted.messageId` + `text` + `fromMe`) | **Funcionando** | Resposta citando enviada pela plataforma; o cliente vê a citação com o texto. Commit `0b5da70` |
 | Enquete (`POST /send/poll`) | Envio funciona | A enquete aparece. A leitura do voto é um bug conhecido do upstream (`Failed to decrypt vote`, issue #219): **não resolvido** |
-| **Reconexão automática ao reiniciar** | **Funcionando** | `CONNECT_ON_STARTUP=true` no compose. Depois do deploy a instância voltou conectada sozinha; sem a opção, ficava desligada até alguém pedir a conexão |
+| **Reconexão depois de queda** | **Refeita (komand8), testada contra um servidor falso; falta o teste com número real** | Ver item 9. Antes havia uma única tentativa por queda, e `/instance/reconnect` recusava justamente a instância caída |
+| **Reconexão ao reiniciar o servidor** | **Funcionando** | `CONNECT_ON_STARTUP=true` no compose. Desde a komand8 sobe toda instância com aparelho pareado, inclusive a que estava caída quando o servidor parou |
 | **ACK de `<status>`** | **Correção preparada, aguardando build e teste real** | Backport de `tulir/whatsmeow@a238105488` para evitar `<stream:error><ack class="status" .../>` a cada ~50 min e mensagens presas antes do webhook. Incidente Old Barber em 06/11; validar com mensagem recebida e conexão estável por mais de 50 min. |
 | Pedido de histórico (`POST /chat/history-sync`, "Carregar mensagens anteriores") | Corrigido e implantado, **aguardando teste** | Commit `40102eb`. O teste anterior falhou com `no signal session established`; ainda não repetido |
 | Webhook | Funcionando | A URL precisa de `?secret=...`; sem ele a plataforma responde 401. Eventos usados: `MESSAGE`, `CONNECTION`, `QRCODE`, `READ_RECEIPT`, `HISTORY_SYNC` |
@@ -46,8 +47,16 @@ Branch de trabalho: `komand-fix-list`. A `main` deste repositório espelha o ups
 4. **`pkg/chat/service/chat_service.go`** (commit `40102eb`): `HistorySyncRequest` usa `SendPeerMessage` (pedido para o próprio celular), não para o chat do contato (upstream #150).
 5. **`Dockerfile`** copia `whatsmeow-lib` antes do `go mod download`; **`go.mod`** tem `replace go.mau.fi/whatsmeow => ./whatsmeow-lib`.
 6. **Vazamento de conexões do Postgres** (`pkg/whatsmeow/service/store_container.go`, `whatsmeow.go`): `StartClient` chamava `sqlstore.New` a cada (re)conexão e nunca fechava o `*sql.DB`, então cada volta de reconexão vazava um pool inteiro até o Postgres da GO recusar com `too many clients already` (incidente de 28-29/10/2026: uma instância órfã reiniciando a cada ~30 s derrubou o banco e uma instância de produção ficou 15 h parada). Agora existe UM container compartilhado, criado na primeira vez, com pool limitado (20 abertas, 5 ociosas, ociosa fecha em 1 min). Em falha de criação o pool é fechado e o erro não é memorizado (a próxima tentativa refaz). Upstream tem PRs abertos parecidos (#194, #206, #200, #178), nenhum mergeado; issues #106, #109, #112, #118, #165, #175, #215.
-7. **Instância nunca pareada não reinicia sozinha** (`whatsmeow.go`): sem device JID, o evento `Disconnected` não chama mais `ReconnectClient`, e quando o ciclo de QR termina (máximo de QR ou QR esgotado) o loop de `StartClient` encerra em vez de se reiniciar. Só um novo pedido de QR sobe a instância de novo. Instâncias pareadas continuam reconectando sozinhas.
+7. **Instância nunca pareada não reinicia sozinha** (`whatsmeow.go`): quando o ciclo de QR termina, o `StartClient` encerra. Só um novo pedido de QR (ou de código) sobe a instância de novo. Desde a komand8 isso vale também para quem foi removido no celular.
 8. **ACK de status no whatsmeow local** (`whatsmeow-lib/client.go`, `message.go`, `types/message.go`): backport do commit upstream `a238105488` (20/07/2026). A biblioteca antiga não registrava o nó `<status>`; o servidor cobrava o ACK depois de ~50 min e fechava o stream, enquanto mensagens de cliente podiam ficar presas antes de chegar ao webhook. O handler reconhece o nó e confirma status comum; status de newsletter segue para o tratamento de mensagem em texto. Mantém os ajustes locais de lista e botão.
+9. **Reconexão refeita** (`pkg/whatsmeow/service/lifecycle.go`, `whatsmeow.go`, `pkg/instance/service/instance_service.go`; komand8). O que causava número parado:
+   - Cada queda destruía o cliente e criava outro, com **uma** tentativa. Se ela falhasse, ninguém tentava de novo.
+   - O cliente morto continuava registrado: `/instance/connect` achava que estava rodando e `/instance/reconnect` respondia `client disconnected`.
+   - Pedidos simultâneos (várias mensagens na fila) abriam várias conexões do mesmo aparelho, e o WhatsApp derruba as repetidas (`replaced`).
+   - Os mapas de clientes eram alterados por várias goroutines sem trava (`concurrent map writes` derruba o processo inteiro).
+
+   Como ficou: quem religa é a própria whatsmeow (`EnableAutoReconnect`), com o mesmo cliente e espera crescente, até conseguir; um liga/desliga por vez em cada instância; mapas com trava (`pkg/syncmap`, do fork us-aitech/toreva-go `f9ba22fe`); `/instance/reconnect` e `/instance/connect` religam o que estiver caído e o primeiro responde erro se não houver aparelho pareado; o início sobe todos os pareados; o webhook `Disconnected` só sai se a queda passar de 5 s; `LoggedOut` sai uma vez, com o código do WhatsApp. `/instance/logout` vale também com a instância caída (antes respondia erro): tenta voltar por 5 s para tirar o aparelho da lista do celular e, se não der, apaga só aqui. `StreamReplaced` e `ClientOutdated` não religam sozinhos (outra conexão assumiu, ou a versão precisa ser buscada de novo): avisam a plataforma, que pede `/instance/reconnect`.
+10. **Reconexão na whatsmeow local** (`whatsmeow-lib/`). Do upstream: fila de avisos por conexão (`4fa3462310`, `28bfe537ea`, `b85641fbe1`), nova tentativa quando o servidor não responde ao aperto de mão (`2fc844fe16`) e queda por falta de resposta (`3d913f0ec9`). Nossos, marcados com `Komand:` no código: a espera continua crescendo se o servidor aceita e derruba logo em seguida (sem isso, 97 logins em 10 s no teste); o "não religue" já recebido é respeitado mesmo com espera zero; a fila só fecha depois do último aviso decifrado; e nova tentativa se a reconexão logo após o pareamento (515) falhar.
 
 ## Implantação
 
@@ -69,7 +78,13 @@ git merge upstream/main     # resolver conflitos mantendo os itens 1 a 4 acima
 
 ## Cuidados e pendências
 
-- **Compilação local:** a GO precisa de compilador C (pacote webp), então não compila numa máquina sem ele. Os ajustes foram conferidos com `go vet` usando um substituto do webp; o primeiro build completo acontece no Easypanel.
+- **Compilação e testes locais:** precisam de compilador C (pacote webp); dá para usar o Docker:
+  ```bash
+  docker run --rm -v "$PWD:/src" -w /src golang:1.25.0-bookworm sh -c \
+    "apt-get update && apt-get install -y libwebp-dev libjpeg62-turbo-dev && go vet ./pkg/... ./cmd/... && go test ./pkg/..."
+  ```
+  Os testes de queda (`pkg/whatsmeow/service/lifecycle_test.go` e `instance_routes_test.go`) usam o servidor falso de `pkg/whatsmeow/fakewa`: não precisam de número nem de internet. Com `-race` aparece uma corrida inofensiva dentro de `go.mau.fi/util/exsync`.
+- **whatsmeow atrasada:** a cópia local é de 30/06/2026. Atualizar inteira é um trabalho à parte (o upstream mudou a fila, o status e o envio).
 - **Voto de enquete:** corrigir a leitura do voto (upstream #219).
 - **Capacidade:** cada número novo é mais uma conexão nesta mesma GO. Acompanhar CPU e memória.
 - **Reinício:** a GO não avisa quando cai ou reinicia. A plataforma confere a conexão a cada 30 s (`check-whatsapp-connection`, modo `passive`).
@@ -86,3 +101,4 @@ git merge upstream/main     # resolver conflitos mantendo os itens 1 a 4 acima
 | 28/10/2026 | `51f30be` | Botões de resposta como `InteractiveMessage` + `<biz>` completo; `VERSION` 0.7.2-komand5 (implantada e testada) |
 | 29/10/2026 | (este PR) | Um container/pool compartilhado do whatsmeow (fim do vazamento de conexões); instância nunca pareada não reinicia sozinha; `VERSION` 0.7.2-komand6 (build e testes só no Easypanel) |
 | 06/11/2026 | em preparação | Backport do ACK de `<status>` da whatsmeow; `VERSION` 0.7.2-komand7. Build e teste real pendentes. |
+| 16/12/2026 | (este PR) | Reconexão refeita (itens 9 e 10); `VERSION` 0.7.2-komand8. Testes automáticos e imagem construída; teste com número real pendente. |

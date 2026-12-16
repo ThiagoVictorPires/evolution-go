@@ -35,6 +35,8 @@ func (cli *Client) handleStreamError(ctx context.Context, node *waBinary.Node) {
 			err := cli.connect(ctx)
 			if err != nil {
 				cli.Log.Errorf("Failed to reconnect after 515 code: %v", err)
+				// Komand: sem isto o aparelho recem-pareado ficava parado ate alguem reconectar.
+				cli.autoReconnect(ctx)
 			}
 		}()
 	case code == "401" && conflictType == "device_removed":
@@ -161,8 +163,12 @@ func (cli *Client) handleConnectSuccess(ctx context.Context, node *waBinary.Node
 		return
 	}
 	cli.Log.Infof("Successfully authenticated")
+	// Komand: se o servidor aceita e derruba logo em seguida, a espera entre as
+	// tentativas precisa continuar crescendo, senao vira login atras de login.
+	if time.Since(cli.LastSuccessfulConnect) > time.Minute {
+		cli.AutoReconnectErrors = 0
+	}
 	cli.LastSuccessfulConnect = time.Now()
-	cli.AutoReconnectErrors = 0
 	cli.isLoggedIn.Store(true)
 	ag := node.AttrGetter()
 	nodeLID := ag.JID("lid")
