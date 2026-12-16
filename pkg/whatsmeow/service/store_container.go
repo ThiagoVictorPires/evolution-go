@@ -90,10 +90,3 @@ func (w whatsmeowService) openStoreContainer() (*sqlstore.Container, *sql.DB, er
 
 	return container, db, nil
 }
-
-// shouldAutoRestart diz se a instancia pode ser reiniciada sozinha. Somente
-// instancias pareadas (com device JID) reconectam automaticamente; uma instancia
-// nunca pareada que terminou o ciclo de QR fica parada ate pedirem QR de novo.
-func shouldAutoRestart(hasDeviceJID bool) bool {
-	return hasDeviceJID
-}

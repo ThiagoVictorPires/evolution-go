@@ -26,6 +26,7 @@ type NoiseSocket struct {
 	writeLock    sync.Mutex
 	destroyed    atomic.Bool
 	stopConsumer chan struct{}
+	consumerDone chan struct{}
 }
 
 type DisconnectHandler func(ctx context.Context, socket *NoiseSocket, remote bool)
@@ -44,6 +45,7 @@ func newNoiseSocket(
 		readKey:      readKey,
 		onFrame:      frameHandler,
 		stopConsumer: make(chan struct{}),
+		consumerDone: make(chan struct{}),
 	}
 	fs.OnDisconnect = func(ctx context.Context, remote bool) {
 		disconnectHandler(ctx, ns, remote)
@@ -52,7 +54,11 @@ func newNoiseSocket(
 	return ns, nil
 }
 
+// Done fecha quando o ultimo quadro recebido ja foi entregue (Komand).
+func (ns *NoiseSocket) Done() <-chan struct{} { return ns.consumerDone }
+
 func (ns *NoiseSocket) consumeFrames(ctx context.Context, frames <-chan []byte) {
+	defer close(ns.consumerDone)
 	if ctx == nil {
 		// ctx being nil implies the connection already closed somehow
 		return

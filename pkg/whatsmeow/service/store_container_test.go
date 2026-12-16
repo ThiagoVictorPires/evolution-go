@@ -59,12 +59,3 @@ func TestSharedStoreDoesNotMemoizeError(t *testing.T) {
 		t.Fatalf("open chamado %d vezes, esperado 2", calls)
 	}
 }
-
-func TestShouldAutoRestart(t *testing.T) {
-	if shouldAutoRestart(false) {
-		t.Error("instancia sem device JID nao deve reiniciar sozinha")
-	}
-	if !shouldAutoRestart(true) {
-		t.Error("instancia pareada deve reconectar sozinha")
-	}
-}

@@ -26,8 +26,7 @@ type InstanceRepository interface {
 	UpdateQrcode(userId string, qr string) error
 	UpdateProxy(userId string, proxy string) error
 	UpdateJid(userId string, jid string) error
-	GetAllConnectedInstances() ([]*instance_model.Instance, error)
-	GetAllConnectedInstancesByClientName(clientName string) ([]*instance_model.Instance, error)
+	GetAllWithJid(clientName string) ([]*instance_model.Instance, error)
 	GetAll(clientName string) ([]*instance_model.Instance, error)
 	Delete(instanceId string) error
 	GetAdvancedSettings(instanceId string) (*instance_model.AdvancedSettings, error)
@@ -116,23 +115,16 @@ func (i *instanceRepository) UpdateJid(userId string, jid string) error {
 	return i.db.Model(&instance_model.Instance{}).Where("id = ?", userId).Update("jid", jid).Error
 }
 
-func (i *instanceRepository) GetAllConnectedInstances() ([]*instance_model.Instance, error) {
+// GetAllWithJid lista as instancias que ja foram pareadas, as conectadas primeiro.
+func (i *instanceRepository) GetAllWithJid(clientName string) ([]*instance_model.Instance, error) {
 	var instances []*instance_model.Instance
-	err := i.db.Where("connected = ?", true).Find(&instances).Error
-	if err != nil {
+	q := i.db.Where("jid <> ''").Order("connected DESC")
+	if clientName != "" {
+		q = q.Where("client_name = ?", clientName)
+	}
+	if err := q.Find(&instances).Error; err != nil {
 		return nil, err
 	}
-
-	return instances, nil
-}
-
-func (i *instanceRepository) GetAllConnectedInstancesByClientName(clientName string) ([]*instance_model.Instance, error) {
-	var instances []*instance_model.Instance
-	err := i.db.Where("connected = ? AND client_name = ?", true, clientName).Find(&instances).Error
-	if err != nil {
-		return nil, err
-	}
-
 	return instances, nil
 }
 
